@@ -1,32 +1,40 @@
 //! Lyapunov exponents: measure the exponential rate of separation of
 //! infinitesimally close trajectories.
 
+use crate::measure::MAX_STEPS;
+
 /// Lyapunov exponent computation for dynamical systems.
 pub struct LyapunovExponent;
 
 impl LyapunovExponent {
-    /// Compute the Lyapunov exponent for a 1D map x_{n+1} = f(x_n).
-    /// λ = lim (1/N) Σ ln|f'(x_n)|
+    /// (1/N) Σ ln|f'(xₙ)| over N steps, an estimate of λ.
+    ///
+    /// −∞ if the orbit meets a zero derivative. `None` if N is 0 or above
+    /// [`MAX_STEPS`], or the orbit stops being finite.
     pub fn compute_1d(
         f: &dyn Fn(f64) -> f64,
         df: &dyn Fn(f64) -> f64,
         x0: f64,
         n_steps: usize,
-    ) -> f64 {
+    ) -> Option<f64> {
+        if n_steps == 0 || n_steps > MAX_STEPS {
+            return None;
+        }
         let mut sum = 0.0;
         let mut x = x0;
         for _ in 0..n_steps {
             let deriv = df(x).abs();
-            if deriv > 0.0 {
-                sum += deriv.ln();
+            if !x.is_finite() || !deriv.is_finite() {
+                return None;
             }
+            sum += deriv.ln();
             x = f(x);
         }
-        sum / n_steps as f64
+        Some(sum / n_steps as f64)
     }
 
-    /// Compute the Lyapunov exponent for the logistic map x_{n+1} = r*x*(1-x).
-    pub fn logistic(r: f64, x0: f64, n_steps: usize) -> f64 {
+    /// [`Self::compute_1d`] for the logistic map x → r x (1 − x).
+    pub fn logistic(r: f64, x0: f64, n_steps: usize) -> Option<f64> {
         Self::compute_1d(
             &|x| r * x * (1.0 - x),
             &|x| r * (1.0 - 2.0 * x),
@@ -54,97 +62,82 @@ impl LyapunovExponent {
         (lambda1, lambda2)
     }
 
-    /// Compute Lyapunov exponent by tracking nearby trajectories.
+    /// Estimate λ by following two nearby orbits, renormalising their distance.
+    ///
+    /// `None` if the arguments are unusable, or the orbits meet or stop being
+    /// finite, when no estimate is possible.
     pub fn compute_nearby_1d(
         f: &dyn Fn(f64) -> f64,
         x0: f64,
         delta: f64,
         n_steps: usize,
         renorm_interval: usize,
-    ) -> f64 {
+    ) -> Option<f64> {
+        let intervals = n_steps.checked_div(renorm_interval)?;
+        if intervals == 0 || n_steps > MAX_STEPS || !delta.is_finite() || delta == 0.0 {
+            return None;
+        }
         let mut x1 = x0;
         let mut x2 = x0 + delta;
-        let mut total_log_ratio = 0.0;
-        let mut count = 0;
-
-        for step in 0..n_steps {
-            x1 = f(x1);
-            x2 = f(x2);
-
-            if (step + 1) % renorm_interval == 0 {
-                let separation = (x2 - x1).abs();
-                if separation > 0.0 {
-                    total_log_ratio += (separation / delta).ln();
-                    // Renormalize: bring x2 back to distance delta from x1
-                    let direction = if x2 > x1 { 1.0 } else { -1.0 };
-                    x2 = x1 + direction * delta;
-                }
-                count += 1;
+        let mut total = 0.0;
+        for _ in 0..intervals {
+            for _ in 0..renorm_interval {
+                x1 = f(x1);
+                x2 = f(x2);
             }
+            let separation = (x2 - x1).abs();
+            if !separation.is_finite() || separation == 0.0 {
+                return None;
+            }
+            total += (separation / delta.abs()).ln();
+            x2 = x1 + delta.abs().copysign(x2 - x1);
         }
-
-        if count > 0 {
-            total_log_ratio / count as f64 / renorm_interval as f64
-        } else {
-            0.0
-        }
+        Some(total / (intervals * renorm_interval) as f64)
     }
 
-    /// Compute the full spectrum of Lyapunov exponents for a 2D map via QR method.
-    /// Returns the two Lyapunov exponents.
+    /// Both exponents of a 2D map by repeated QR of the Jacobians.
+    ///
+    /// `None` for N = 0 or above [`MAX_STEPS`], a non-finite orbit or a singular
+    /// step.
     pub fn spectrum_2d(
         f: &dyn Fn(f64, f64) -> (f64, f64),
         jacobian: &dyn Fn(f64, f64) -> [[f64; 2]; 2],
         x0: f64,
         y0: f64,
         n_steps: usize,
-    ) -> (f64, f64) {
-        let mut x = x0;
-        let mut y = y0;
-        // Initialize Q = identity
-        let mut q = [[1.0, 0.0], [0.0, 1.0]];
-        let mut sum1 = 0.0;
-        let mut sum2 = 0.0;
-
-        for _ in 0..n_steps {
-            let jac = jacobian(x, y);
-            // Compute J * Q
-            let jq = [
-                [
-                    jac[0][0] * q[0][0] + jac[0][1] * q[1][0],
-                    jac[0][0] * q[0][1] + jac[0][1] * q[1][1],
-                ],
-                [
-                    jac[1][0] * q[0][0] + jac[1][1] * q[1][0],
-                    jac[1][0] * q[0][1] + jac[1][1] * q[1][1],
-                ],
-            ];
-
-            // QR decomposition via Gram-Schmidt
-            let col0 = [jq[0][0], jq[1][0]];
-            let norm0 = (col0[0] * col0[0] + col0[1] * col0[1]).sqrt();
-
-            if norm0 > 0.0 {
-                sum1 += norm0.ln();
-                let e0 = [col0[0] / norm0, col0[1] / norm0];
-
-                // Project second column
-                let dot = jq[0][1] * e0[0] + jq[1][1] * e0[1];
-                let proj = [jq[0][1] - dot * e0[0], jq[1][1] - dot * e0[1]];
-                let norm1 = (proj[0] * proj[0] + proj[1] * proj[1]).sqrt();
-
-                if norm1 > 0.0 {
-                    sum2 += norm1.ln();
-                    q = [[e0[0], proj[0] / norm1], [e0[1], proj[1] / norm1]];
-                }
-            }
-
-            let (nx, ny) = f(x, y);
-            x = nx;
-            y = ny;
+    ) -> Option<(f64, f64)> {
+        if n_steps == 0 || n_steps > MAX_STEPS {
+            return None;
         }
-
-        (sum1 / n_steps as f64, sum2 / n_steps as f64)
+        let (mut x, mut y) = (x0, y0);
+        let mut q = [[1.0, 0.0], [0.0, 1.0]];
+        let (mut sum1, mut sum2) = (0.0, 0.0);
+        for _ in 0..n_steps {
+            let j = jacobian(x, y);
+            let col = |k: usize| {
+                [
+                    j[0][0] * q[0][k] + j[0][1] * q[1][k],
+                    j[1][0] * q[0][k] + j[1][1] * q[1][k],
+                ]
+            };
+            let (a, b) = (col(0), col(1));
+            let norm0 = a[0].hypot(a[1]);
+            if !norm0.is_finite() || norm0 == 0.0 {
+                return None;
+            }
+            let e = [a[0] / norm0, a[1] / norm0];
+            let dot = b[0] * e[0] + b[1] * e[1];
+            let p = [b[0] - dot * e[0], b[1] - dot * e[1]];
+            let norm1 = p[0].hypot(p[1]);
+            if !norm1.is_finite() || norm1 == 0.0 {
+                return None;
+            }
+            sum1 += norm0.ln();
+            sum2 += norm1.ln();
+            q = [[e[0], p[0] / norm1], [e[1], p[1] / norm1]];
+            (x, y) = f(x, y);
+        }
+        Some((sum1 / n_steps as f64, sum2 / n_steps as f64))
     }
 }
 
@@ -155,21 +148,21 @@ mod tests {
     #[test]
     fn test_logistic_chaotic() {
         // r = 4: fully chaotic logistic map, λ = ln(2)
-        let lambda = LyapunovExponent::logistic(4.0, 0.1, 100000);
+        let lambda = LyapunovExponent::logistic(4.0, 0.1, 100000).unwrap();
         assert!((lambda - 2.0_f64.ln()).abs() < 0.05, "lambda = {lambda}");
     }
 
     #[test]
     fn test_logistic_stable() {
         // r = 2: stable fixed point, λ < 0
-        let lambda = LyapunovExponent::logistic(2.0, 0.3, 10000);
+        let lambda = LyapunovExponent::logistic(2.0, 0.3, 10000).unwrap();
         assert!(lambda < 0.0, "lambda = {lambda}");
     }
 
     #[test]
     fn test_logistic_periodic() {
         // r = 3.2: period-2 cycle, λ < 0
-        let lambda = LyapunovExponent::logistic(3.2, 0.5, 100000);
+        let lambda = LyapunovExponent::logistic(3.2, 0.5, 100000).unwrap();
         assert!(lambda < 0.01, "lambda = {lambda}");
     }
 
@@ -194,7 +187,8 @@ mod tests {
     #[test]
     fn test_nearby_trajectories_logistic() {
         let lambda =
-            LyapunovExponent::compute_nearby_1d(&|x| 4.0 * x * (1.0 - x), 0.1, 1e-10, 10000, 10);
+            LyapunovExponent::compute_nearby_1d(&|x| 4.0 * x * (1.0 - x), 0.1, 1e-10, 10000, 10)
+                .unwrap();
         // Should be approximately ln(2)
         assert!((lambda - 2.0_f64.ln()).abs() < 0.2, "lambda = {lambda}");
     }
@@ -214,7 +208,8 @@ mod tests {
             0.3,
             0.7,
             10000,
-        );
+        )
+        .unwrap();
         let sqrt5 = 5.0_f64.sqrt();
         let expected = ((3.0 + sqrt5) / 2.0).ln();
         // Should be close to the analytical values
@@ -228,7 +223,7 @@ mod tests {
     #[test]
     fn test_logistic_r3_bifurcation() {
         // r = 3.0: onset of period-2, λ ≈ 0
-        let lambda = LyapunovExponent::logistic(3.0, 0.2, 100000);
+        let lambda = LyapunovExponent::logistic(3.0, 0.2, 100000).unwrap();
         assert!(lambda.abs() < 0.1, "lambda = {lambda}");
     }
 }

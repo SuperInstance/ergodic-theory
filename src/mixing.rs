@@ -4,97 +4,85 @@
 //! Strong mixing: μ(T⁻ⁿ(A) ∩ B) → μ(A)μ(B) as n → ∞
 
 #[allow(unused_imports)]
-use crate::measure::{Measure, MeasureSpace, Transformation};
+use crate::measure::{Measure, MeasureSpace, Transformation, MAX_STEPS};
 
-/// Checks weak and strong mixing properties.
+/// Checks weak and strong mixing.
+///
+/// A finite measure-preserving system only permutes the points that carry
+/// measure, so either notion of mixing holds exactly when all the measure sits
+/// on one fixed point. The answers are exact; no iteration limit is involved.
 pub struct MixingChecker;
 
 impl MixingChecker {
-    /// Compute μ(T⁻ⁿ(A) ∩ B) for given sets A, B and iterate n.
-    pub fn correlation(ms: &MeasureSpace, set_a: &[usize], set_b: &[usize], n: usize) -> f64 {
-        // Compute T^{-n}(A)
-        let mut preimage = set_a.to_vec();
-        for _ in 0..n {
-            preimage = ms.transformation.preimage(&preimage);
-            preimage.sort();
-            preimage.dedup();
+    /// μ(T⁻ⁿ(A) ∩ B). `None` if the system is unusable.
+    pub fn correlation(
+        ms: &MeasureSpace,
+        set_a: &[usize],
+        set_b: &[usize],
+        n: usize,
+    ) -> Option<f64> {
+        ms.check().ok()?;
+        if ms.measure.size().checked_mul(ms.measure.size())? > MAX_STEPS {
+            return None;
         }
-        // Intersect with B
-        let b_set: std::collections::HashSet<usize> = set_b.iter().copied().collect();
-        let intersection: Vec<usize> = preimage.into_iter().filter(|x| b_set.contains(x)).collect();
-        ms.measure.measure_of(&intersection)
-    }
-
-    /// Check strong mixing: μ(T⁻ⁿ(A) ∩ B) → μ(A)μ(B) for all A, B.
-    /// Tests all singleton sets.
-    pub fn is_strong_mixing(ms: &MeasureSpace, max_iter: usize, tolerance: f64) -> bool {
-        let n = ms.measure.size();
-        for i in 0..n {
-            for j in 0..n {
-                let mu_a = ms.measure.measure_of(&[i]);
-                let mu_b = ms.measure.measure_of(&[j]);
-                let target = mu_a * mu_b;
-
-                // Check convergence: correlation at max_iter should be close to target
-                let corr = Self::correlation(ms, &[i], &[j], max_iter);
-                if (corr - target).abs() > tolerance {
-                    return false;
-                }
+        let a: std::collections::HashSet<usize> = set_a.iter().copied().collect();
+        let mut hit = Vec::new();
+        for &x in set_b {
+            if x < ms.measure.size() && a.contains(&ms.transformation.iterate(x, n)?) {
+                hit.push(x);
             }
         }
-        true
+        Some(ms.measure.measure_of(&hit))
     }
 
-    /// Compute the mixing rate: how fast correlation decays to independence.
-    /// Returns vec of (n, max_deviation) pairs.
+    /// μ(T⁻ⁿ(A) ∩ B) → μ(A)μ(B) for all A, B.
+    pub fn is_strong_mixing(ms: &MeasureSpace) -> Result<bool, String> {
+        let charged = ms.charged_cycles()?;
+        Ok(charged.len() == 1 && charged[0].len() == 1)
+    }
+
+    /// Cesàro average of |μ(T⁻ⁿ(A) ∩ B) − μ(A)μ(B)| → 0 for all A, B.
+    pub fn is_weak_mixing(ms: &MeasureSpace) -> Result<bool, String> {
+        Self::is_strong_mixing(ms)
+    }
+
+    /// (n, |μ(T⁻ⁿ(A) ∩ B) − μ(A)μ(B)|) for n in 1..=max_n. `None` if unusable or
+    /// size × max_n exceeds [`MAX_STEPS`].
     pub fn mixing_rate(
         ms: &MeasureSpace,
         set_a: &[usize],
         set_b: &[usize],
         max_n: usize,
-    ) -> Vec<(usize, f64)> {
-        let mu_a = ms.measure.measure_of(set_a);
-        let mu_b = ms.measure.measure_of(set_b);
-        let target = mu_a * mu_b;
-
-        (1..=max_n)
-            .map(|n| {
-                let corr = Self::correlation(ms, set_a, set_b, n);
-                (n, (corr - target).abs())
-            })
-            .collect()
-    }
-
-    /// Check weak mixing: Cesàro average of |correlation - product| → 0.
-    pub fn is_weak_mixing(ms: &MeasureSpace, max_n: usize, tolerance: f64) -> bool {
-        let n = ms.measure.size();
-        for i in 0..n {
-            for j in 0..n {
-                let mu_a = ms.measure.measure_of(&[i]);
-                let mu_b = ms.measure.measure_of(&[j]);
-                let target = mu_a * mu_b;
-
-                let mut sum_abs_dev = 0.0;
-                for k in 1..=max_n {
-                    let corr = Self::correlation(ms, &[i], &[j], k);
-                    sum_abs_dev += (corr - target).abs();
-                }
-                let cesaro = sum_abs_dev / max_n as f64;
-                if cesaro > tolerance {
-                    return false;
-                }
-            }
+    ) -> Option<Vec<(usize, f64)>> {
+        ms.check().ok()?;
+        let size = ms.measure.size();
+        if size.checked_mul(max_n)? > MAX_STEPS {
+            return None;
         }
-        true
+        let target = ms.measure.measure_of(set_a) * ms.measure.measure_of(set_b);
+        let a: std::collections::HashSet<usize> = set_a.iter().copied().collect();
+        let mut at: Vec<usize> = (0..size).collect();
+        let curve = (1..=max_n).map(|n| {
+            for x in at.iter_mut() {
+                *x = ms.transformation.map[*x];
+            }
+            let hit: Vec<usize> = set_b
+                .iter()
+                .copied()
+                .filter(|&x| x < size && a.contains(&at[x]))
+                .collect();
+            (n, (ms.measure.measure_of(&hit) - target).abs())
+        });
+        Some(curve.collect())
     }
 
-    /// Strong mixing implies weak mixing implies ergodicity.
-    /// Returns (ergodic, weak_mixing, strong_mixing).
-    pub fn mixing_hierarchy(ms: &MeasureSpace, max_iter: usize, tol: f64) -> (bool, bool, bool) {
-        let strong = Self::is_strong_mixing(ms, max_iter, tol);
-        let weak = Self::is_weak_mixing(ms, max_iter, tol);
-        let ergodic = crate::ergodicity::ErgodicChecker::is_ergodic(ms);
-        (ergodic, weak, strong)
+    /// (ergodic, weak_mixing, strong_mixing).
+    pub fn mixing_hierarchy(ms: &MeasureSpace) -> Result<(bool, bool, bool), String> {
+        Ok((
+            crate::ergodicity::ErgodicChecker::check_ergodic(ms)?,
+            Self::is_weak_mixing(ms)?,
+            Self::is_strong_mixing(ms)?,
+        ))
     }
 }
 
@@ -113,7 +101,7 @@ mod tests {
         let ms = MeasureSpace::new(m, t);
 
         // Check that the system is at least ergodic
-        let (ergodic, _, _) = MixingChecker::mixing_hierarchy(&ms, 100, 0.01);
+        let (ergodic, _, _) = MixingChecker::mixing_hierarchy(&ms).unwrap();
         assert!(ergodic);
     }
 
@@ -124,15 +112,15 @@ mod tests {
         let ms = MeasureSpace::new(m, t);
 
         // T^{-1}({0}) = {2}, μ({2} ∩ {0}) = 0
-        let corr = MixingChecker::correlation(&ms, &[0], &[0], 1);
+        let corr = MixingChecker::correlation(&ms, &[0], &[0], 1).unwrap();
         assert!((corr - 0.0).abs() < 1e-10);
 
         // T^{-2}({0}) = {1}, μ({1} ∩ {0}) = 0
-        let corr2 = MixingChecker::correlation(&ms, &[0], &[0], 2);
+        let corr2 = MixingChecker::correlation(&ms, &[0], &[0], 2).unwrap();
         assert!((corr2 - 0.0).abs() < 1e-10);
 
         // T^{-3}({0}) = {0}, μ({0} ∩ {0}) = 1/3
-        let corr3 = MixingChecker::correlation(&ms, &[0], &[0], 3);
+        let corr3 = MixingChecker::correlation(&ms, &[0], &[0], 3).unwrap();
         assert!((corr3 - 1.0 / 3.0).abs() < 1e-10);
     }
 
@@ -142,7 +130,7 @@ mod tests {
         let t = Transformation::new(vec![1, 2, 3, 0]);
         let ms = MeasureSpace::new(m, t);
 
-        let rate = MixingChecker::mixing_rate(&ms, &[0], &[1], 8);
+        let rate = MixingChecker::mixing_rate(&ms, &[0], &[1], 8).unwrap();
         assert_eq!(rate.len(), 8);
         // For a 4-cycle, correlation at n=4 should be nonzero
         // μ(T^{-4}({0}) ∩ {1}) = μ({0} ∩ {1}) = 0
@@ -155,7 +143,7 @@ mod tests {
         let ms = MeasureSpace::new(m, t);
 
         // Not ergodic, hence not mixing
-        let (ergodic, _, _) = MixingChecker::mixing_hierarchy(&ms, 100, 0.01);
+        let (ergodic, _, _) = MixingChecker::mixing_hierarchy(&ms).unwrap();
         assert!(!ergodic);
     }
 

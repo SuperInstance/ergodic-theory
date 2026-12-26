@@ -1,6 +1,6 @@
 //! Kolmogorov-Sinai entropy: measure-theoretic entropy via partitions.
 
-use crate::measure::{Measure, MeasureSpace};
+use crate::measure::{Measure, MeasureSpace, MAX_STEPS};
 use serde::{Deserialize, Serialize};
 
 /// A partition of the state space into disjoint subsets.
@@ -18,6 +18,7 @@ impl Partition {
 
     /// The trivial partition: each point is its own cell.
     pub fn point_partition(n: usize) -> Self {
+        let n = n.min(crate::measure::MAX_POINTS);
         Partition {
             cells: (0..n).map(|i| vec![i]).collect(),
         }
@@ -25,6 +26,7 @@ impl Partition {
 
     /// The coarse partition: one cell containing everything.
     pub fn trivial_partition(n: usize) -> Self {
+        let n = n.min(crate::measure::MAX_POINTS);
         Partition {
             cells: vec![(0..n).collect()],
         }
@@ -82,48 +84,82 @@ impl Partition {
     pub fn num_cells(&self) -> usize {
         self.cells.len()
     }
+
+    /// Cell index of each of `n` points, or `None` if the cells are not disjoint
+    /// sets covering 0..n.
+    pub(crate) fn labels(&self, n: usize) -> Option<Vec<usize>> {
+        let mut label = vec![usize::MAX; n];
+        for (i, cell) in self.cells.iter().enumerate() {
+            for &x in cell {
+                if *label.get(x)? != usize::MAX {
+                    return None;
+                }
+                label[x] = i;
+            }
+        }
+        label.iter().all(|&l| l != usize::MAX).then_some(label)
+    }
+}
+
+/// Class of each point under "same cells for the first `n_steps` steps": the
+/// atoms of ∨_{k<n} T⁻ᵏα. The classes stop splitting within `size` steps.
+pub(crate) fn cylinders(
+    ms: &MeasureSpace,
+    partition: &Partition,
+    n_steps: usize,
+) -> Option<Vec<usize>> {
+    ms.check().ok()?;
+    let n = ms.measure.size();
+    let rounds = n_steps.min(n);
+    if n.checked_mul(rounds)? > MAX_STEPS {
+        return None;
+    }
+    let label = partition.labels(n)?;
+    let mut class = vec![0usize; n];
+    let mut point: Vec<usize> = (0..n).collect();
+    for _ in 0..rounds {
+        let mut ids = std::collections::HashMap::new();
+        for x in 0..n {
+            let next = ids.len();
+            class[x] = *ids.entry((class[x], label[point[x]])).or_insert(next);
+            point[x] = ms.transformation.map[point[x]];
+        }
+    }
+    Some(class)
 }
 
 /// Kolmogorov-Sinai entropy computation.
 pub struct KolmogorovSinaiEntropy;
 
 impl KolmogorovSinaiEntropy {
-    /// Compute the entropy of a partition α under T.
-    /// h(T, α) = lim_{n→∞} (1/n) H(∨_{k=0}^{n-1} T⁻ᵏ(α))
-    /// Approximated by computing for large n.
-    pub fn partition_entropy(ms: &MeasureSpace, partition: &Partition, n_steps: usize) -> f64 {
+    /// H(∨_{k<n} T⁻ᵏα) / n, the n-step term whose limit is h(T, α).
+    ///
+    /// `None` for n = 0, an unusable system or cells that are not a partition.
+    pub fn partition_entropy(
+        ms: &MeasureSpace,
+        partition: &Partition,
+        n_steps: usize,
+    ) -> Option<f64> {
         if n_steps == 0 {
-            return 0.0;
+            return None;
         }
-
-        // Compute ∨_{k=0}^{n-1} T⁻ᵏ(α)
-        let mut refined = partition.clone();
-        for k in 1..n_steps {
-            let mut t_inv_k = partition.clone();
-            for _ in 0..k {
-                t_inv_k = t_inv_k.preimage_partition(&ms.transformation);
-            }
-            refined = refined.join(&t_inv_k);
+        let class = cylinders(ms, partition, n_steps)?;
+        let mut mass = vec![0.0; class.len()];
+        for (x, &c) in class.iter().enumerate() {
+            mass[c] += ms.measure.weights[x];
         }
-
-        let h = refined.entropy(&ms.measure);
-        h / n_steps as f64
+        let h: f64 = mass
+            .iter()
+            .filter(|&&m| m > 0.0)
+            .map(|&m| -m * m.ln())
+            .sum();
+        Some(h / n_steps as f64)
     }
 
-    /// Compute KS entropy: h(T) = sup_α h(T, α).
-    /// For ergodic systems, we can use a generating partition if known.
-    /// Here we approximate by trying the point partition.
-    pub fn entropy(ms: &MeasureSpace, n_steps: usize) -> f64 {
-        let n = ms.measure.size();
-
-        // For finite systems with uniform measure and a single cycle of length n,
-        // the KS entropy is ln(n)/n per step (or for the full entropy, it's ln(n))
-        // Actually for a cyclic permutation, the KS entropy is 0.
-        // For Bernoulli shifts, it's the Shannon entropy of the base measure.
-
-        // Use the point partition as a generating partition
-        let point_part = Partition::point_partition(n);
-        Self::partition_entropy(ms, &point_part, n_steps)
+    /// h(T) for a finite deterministic system, which is always 0: the joined
+    /// partitions stop splitting, so H/n vanishes. `None` if unusable.
+    pub fn entropy(ms: &MeasureSpace) -> Option<f64> {
+        ms.is_measure_preserving().then_some(0.0)
     }
 
     /// Compute the conditional entropy H(α | β).
@@ -150,20 +186,23 @@ impl KolmogorovSinaiEntropy {
         h
     }
 
-    /// Compute entropy rate for a Markov chain given its transition matrix and stationary measure.
-    #[allow(clippy::needless_range_loop)]
-    pub fn markov_entropy_rate(transition_matrix: &[Vec<f64>], stationary: &Measure) -> f64 {
-        let n = stationary.weights.len();
+    /// Entropy rate −Σ πᵢ Pᵢⱼ ln Pᵢⱼ. `None` unless the matrix is stochastic and
+    /// the distribution matches its size.
+    pub fn markov_entropy_rate(
+        transition_matrix: &[Vec<f64>],
+        stationary: &Measure,
+    ) -> Option<f64> {
+        crate::markov::check_stochastic(transition_matrix).ok()?;
+        if stationary.size() != transition_matrix.len() {
+            return None;
+        }
         let mut h = 0.0;
-        for i in 0..n {
-            for j in 0..n {
-                let p_ij = transition_matrix[i][j];
-                if p_ij > 0.0 {
-                    h -= stationary.weights[i] * p_ij * p_ij.ln();
-                }
+        for (pi, row) in stationary.weights.iter().zip(transition_matrix) {
+            for &p in row.iter().filter(|&&p| p > 0.0) {
+                h -= pi * p * p.ln();
             }
         }
-        h
+        Some(h).filter(|h| h.is_finite())
     }
 }
 
@@ -211,7 +250,7 @@ mod tests {
         // Uniform 2-state Markov chain with P(i,j) = 0.5
         let p = vec![vec![0.5, 0.5], vec![0.5, 0.5]];
         let stat = Measure::uniform(2);
-        let h = KolmogorovSinaiEntropy::markov_entropy_rate(&p, &stat);
+        let h = KolmogorovSinaiEntropy::markov_entropy_rate(&p, &stat).unwrap();
         assert!((h - 2.0_f64.ln()).abs() < 1e-10);
     }
 
@@ -221,7 +260,7 @@ mod tests {
         let m = Measure::uniform(4);
         let t = Transformation::new(vec![1, 2, 3, 0]);
         let ms = MeasureSpace::new(m, t);
-        let h = KolmogorovSinaiEntropy::entropy(&ms, 20);
+        let h = KolmogorovSinaiEntropy::entropy(&ms).unwrap();
         // For a finite cyclic permutation, h(T) = 0
         assert!(h >= -0.01);
     }

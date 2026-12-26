@@ -6,6 +6,10 @@
 //! ergodicity, Birkhoff's ergodic theorem, mixing, Kolmogorov-Sinai entropy,
 //! Lyapunov exponents, Perron-Frobenius operators, and behavioral prediction.
 
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeExamples;
+
 pub mod agent_prediction;
 pub mod birkhoff;
 pub mod entropy;
