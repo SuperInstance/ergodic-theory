@@ -1,9 +1,9 @@
 //! Shannon-McMillan-Breiman theorem: the entropy of a partition along an orbit
 //! converges to the conditional entropy of the partition given the past.
 
+use crate::entropy::Partition;
 #[allow(unused_imports)]
 use crate::measure::{Measure, MeasureSpace, Transformation};
-use crate::entropy::Partition;
 
 /// Shannon-McMillan-Breiman theorem implementation.
 pub struct ShannonMcMillanBreiman;
@@ -33,7 +33,7 @@ impl ShannonMcMillanBreiman {
         // Compute the measure of the refined cylinder set
         // Approximation: count how many points fall in the same sequence of cells
         let n = ms.measure.size();
-        
+
         // Assign cell labels to each point
         let cell_labels: Vec<usize> = orbit
             .iter()
@@ -95,14 +95,10 @@ impl ShannonMcMillanBreiman {
 
     /// Compute the asymptotic equipartition property:
     /// for an ergodic system, most cylinder sets have approximately equal measure exp(-n*h).
-    pub fn aep_measure(
-        ms: &MeasureSpace,
-        partition: &Partition,
-        n_steps: usize,
-    ) -> Vec<f64> {
+    pub fn aep_measure(ms: &MeasureSpace, partition: &Partition, n_steps: usize) -> Vec<f64> {
         let n = ms.measure.size();
         let mut measures = Vec::new();
-        
+
         for x in 0..n {
             let rate = Self::information_rate(ms, partition, x, n_steps);
             measures.push(rate);
@@ -121,7 +117,7 @@ mod tests {
         let t = Transformation::new(vec![1, 2, 3, 0]);
         let ms = MeasureSpace::new(m, t);
         let p = Partition::point_partition(4);
-        
+
         let rate = ShannonMcMillanBreiman::information_rate(&ms, &p, 0, 4);
         // For a 4-cycle with uniform measure, each cylinder of length 4 has measure 1/4
         // -ln(1/4)/4 = ln(4)/4
@@ -134,10 +130,8 @@ mod tests {
         let t = Transformation::new(vec![1, 2, 0]);
         let ms = MeasureSpace::new(m, t);
         let p = Partition::point_partition(3);
-        
-        let curve = ShannonMcMillanBreiman::verify_convergence(
-            &ms, &p, 0, &[3, 6, 9, 12, 30]
-        );
+
+        let curve = ShannonMcMillanBreiman::verify_convergence(&ms, &p, 0, &[3, 6, 9, 12, 30]);
         // Should produce finite values
         for &(_, rate) in &curve {
             assert!(rate.is_finite() || rate > 0.0);
@@ -150,7 +144,7 @@ mod tests {
         let t = Transformation::new(vec![1, 2, 3, 0]);
         let ms = MeasureSpace::new(m, t);
         let p = Partition::point_partition(4);
-        
+
         let measures = ShannonMcMillanBreiman::aep_measure(&ms, &p, 4);
         assert_eq!(measures.len(), 4);
         // All should be close for an ergodic system
@@ -166,7 +160,7 @@ mod tests {
         let t = Transformation::new(vec![1, 2, 3, 0]);
         let ms = MeasureSpace::new(m, t);
         let p = Partition::trivial_partition(4);
-        
+
         let rate = ShannonMcMillanBreiman::information_rate(&ms, &p, 0, 4);
         // Trivial partition: all points in same cell, measure = 1
         // -ln(1)/4 = 0

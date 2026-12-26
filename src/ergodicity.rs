@@ -24,9 +24,7 @@ impl ErgodicChecker {
         let mut result = Vec::new();
         // Check all subsets (feasible for small n)
         for mask in 1u32..(1u32 << n) {
-            let subset: Vec<usize> = (0..n)
-                .filter(|&i| (mask >> i) & 1 == 1)
-                .collect();
+            let subset: Vec<usize> = (0..n).filter(|&i| (mask >> i) & 1 == 1).collect();
             if Self::is_invariant(ms, &subset) {
                 let mu = ms.measure.measure_of(&subset);
                 result.push((subset, mu));
@@ -39,7 +37,7 @@ impl ErgodicChecker {
     pub fn is_ergodic(ms: &MeasureSpace) -> bool {
         let n = ms.measure.size();
         let mut visited = vec![false; n];
-        
+
         // Find all cycles/orbits of the transformation
         let mut orbits: Vec<Vec<usize>> = Vec::new();
         for start in 0..n {
@@ -64,7 +62,7 @@ impl ErgodicChecker {
         // So we need: for every orbit, the measure of that orbit is either 0 or 1,
         // OR for any combination of orbits, the total measure is 0 or 1.
         // Simplest check: find all invariant subsets and check their measures.
-        
+
         for mask in 1u32..(1u32 << orbits.len()) {
             let mut subset = Vec::new();
             for (i, orbit) in orbits.iter().enumerate() {
@@ -102,7 +100,10 @@ impl ErgodicChecker {
         }
 
         // Ergodic iff exactly one orbit has measure 1.0 and the rest have measure 0
-        let full_orbits = orbit_measures.iter().filter(|&&m| (m - 1.0).abs() < 1e-10).count();
+        let full_orbits = orbit_measures
+            .iter()
+            .filter(|&&m| (m - 1.0).abs() < 1e-10)
+            .count();
         let zero_orbits = orbit_measures.iter().filter(|&&m| m.abs() < 1e-10).count();
         full_orbits == 1 && full_orbits + zero_orbits == orbit_measures.len()
     }

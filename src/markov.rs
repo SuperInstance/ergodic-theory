@@ -1,9 +1,9 @@
 //! Markov chains as measure-preserving systems.
-//! A finite-state Markov chain with stationary distribution induces a 
+//! A finite-state Markov chain with stationary distribution induces a
 //! measure-preserving transformation on the sequence space.
 
-use crate::measure::Measure;
 use crate::entropy::KolmogorovSinaiEntropy;
+use crate::measure::Measure;
 use nalgebra::DMatrix;
 use serde::{Deserialize, Serialize};
 
@@ -50,11 +50,11 @@ impl MarkovChain {
     #[allow(clippy::needless_range_loop)]
     pub fn compute_stationary(&mut self) -> &Measure {
         let n = self.n_states;
-        
+
         // Build the system (P^T - I)π = 0 with constraint Σπᵢ = 1
         // Use power iteration as a simple approach
         let mut pi = vec![1.0 / n as f64; n];
-        
+
         for _ in 0..10000 {
             let mut new_pi = vec![0.0; n];
             for j in 0..n {
@@ -72,7 +72,7 @@ impl MarkovChain {
                 break;
             }
         }
-        
+
         self.stationary = Some(Measure::from_weights(pi));
         self.stationary.as_ref().unwrap()
     }
@@ -96,7 +96,7 @@ impl MarkovChain {
                 reach[i][j] = self.transition_matrix[i][j] > 0.0;
             }
         }
-        
+
         // Floyd-Warshall for transitive closure
         for k in 0..n {
             for i in 0..n {
@@ -105,7 +105,7 @@ impl MarkovChain {
                 }
             }
         }
-        
+
         (0..n).all(|i| (0..n).all(|j| reach[i][j]))
     }
 
@@ -119,9 +119,10 @@ impl MarkovChain {
         let n = self.n_states;
         let mut _period = 0usize;
         let mut current = 0usize;
-        
+
         // Find period of state 0
-        let mut visited_at: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+        let mut visited_at: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
         visited_at.insert(0, 0);
         let mut step = 0;
         loop {
@@ -135,7 +136,7 @@ impl MarkovChain {
             }
             current = next;
             step += 1;
-            
+
             if current == 0 {
                 _period = step;
                 break;
@@ -144,7 +145,7 @@ impl MarkovChain {
                 break;
             }
         }
-        
+
         // Actually, let's do a proper period check
         // Use GCD of return times to state 0
         let mut return_times = Vec::new();
@@ -168,17 +169,22 @@ impl MarkovChain {
                 }
             }
         }
-        
+
         if return_times.is_empty() {
             return false;
         }
-        
+
         let g = return_times.iter().fold(return_times[0], |a, &b| gcd(a, b));
         g == 1
     }
 
     /// Simulate the Markov chain for n_steps, returning the trajectory.
-    pub fn simulate(&self, start: usize, n_steps: usize, rng: &mut impl FnMut() -> f64) -> Vec<usize> {
+    pub fn simulate(
+        &self,
+        start: usize,
+        n_steps: usize,
+        rng: &mut impl FnMut() -> f64,
+    ) -> Vec<usize> {
         let mut trajectory = Vec::with_capacity(n_steps);
         let mut current = start;
         for _ in 0..n_steps {
@@ -207,7 +213,9 @@ impl MarkovChain {
         let m = DMatrix::from_row_iterator(
             self.n_states,
             self.n_states,
-            self.transition_matrix.iter().flat_map(|row| row.iter().copied()),
+            self.transition_matrix
+                .iter()
+                .flat_map(|row| row.iter().copied()),
         );
         let mut result = m.clone();
         for _ in 1..n_steps {
@@ -301,10 +309,7 @@ mod tests {
 
     #[test]
     fn test_entropy_rate() {
-        let mut mc = MarkovChain::doubly_stochastic(vec![
-            vec![0.5, 0.5],
-            vec![0.5, 0.5],
-        ]);
+        let mut mc = MarkovChain::doubly_stochastic(vec![vec![0.5, 0.5], vec![0.5, 0.5]]);
         let h = mc.entropy_rate();
         // Independent coin flips: entropy = ln(2)
         assert!((h - 2.0_f64.ln()).abs() < 1e-10);
@@ -330,7 +335,7 @@ mod tests {
     #[test]
     fn test_simulation() {
         let mc = MarkovChain::new(vec![vec![0.5, 0.5], vec![0.5, 0.5]]);
-        let mut rng = || { 0.3 }; // deterministic "random"
+        let mut rng = || 0.3; // deterministic "random"
         let traj = mc.simulate(0, 10, &mut rng);
         assert_eq!(traj.len(), 10);
     }

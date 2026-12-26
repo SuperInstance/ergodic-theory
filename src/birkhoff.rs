@@ -62,7 +62,7 @@ impl BirkhoffAverage {
     ) -> (f64, bool) {
         let space_avg = Self::space_average(&ms.measure, observable);
         let time_avgs = Self::all_time_averages(&ms.transformation, observable, n_steps);
-        
+
         let mut max_dev = 0.0;
         let mut converged = true;
         for (_start, tavg) in &time_avgs {
@@ -86,7 +86,7 @@ impl BirkhoffAverage {
     ) -> Vec<(usize, f64)> {
         let space_avg = Self::space_average(&ms.measure, observable);
         let n = ms.transformation.size();
-        
+
         step_sizes
             .iter()
             .map(|&n_steps| {

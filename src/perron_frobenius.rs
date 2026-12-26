@@ -3,7 +3,6 @@
 use crate::measure::Measure;
 use nalgebra::DMatrix;
 
-
 /// The Perron-Frobenius operator P acting on densities.
 /// For a map T: ∫_A Pf dμ = ∫_{T⁻¹(A)} f dμ
 /// For a finite state system, it's the transpose of the transition matrix.
@@ -63,31 +62,31 @@ impl PerronFrobeniusOperator {
     pub fn find_invariant(pf: &DMatrix<f64>, n_iterations: usize, tol: f64) -> Measure {
         let n = pf.nrows();
         let mut density = vec![1.0 / n as f64; n];
-        
+
         for _ in 0..n_iterations {
             let d = nalgebra::DVector::from_vec(density.clone());
             let result = pf * d;
             let new_density: Vec<f64> = result.iter().copied().collect();
-            
+
             let diff: f64 = new_density
                 .iter()
                 .zip(density.iter())
                 .map(|(a, b)| (a - b).abs())
                 .sum();
-            
+
             density = new_density;
-            
+
             // Normalize
             let total: f64 = density.iter().sum();
             if total > 0.0 {
                 density = density.into_iter().map(|x| x / total).collect();
             }
-            
+
             if diff < tol {
                 break;
             }
         }
-        
+
         Measure { weights: density }
     }
 
@@ -99,11 +98,11 @@ impl PerronFrobeniusOperator {
         let eigenvalues = pf.clone().complex_eigenvalues();
         let mut magnitudes: Vec<f64> = eigenvalues.iter().map(|z| z.norm()).collect();
         magnitudes.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
-        
+
         if magnitudes.len() < 2 {
             return 1.0;
         }
-        
+
         magnitudes[0] - magnitudes[1]
     }
 
@@ -135,10 +134,7 @@ mod tests {
 
     #[test]
     fn test_pf_markov_chain() {
-        let pf = PerronFrobeniusOperator::from_markov_chain(&[
-            vec![0.5, 0.5],
-            vec![0.3, 0.7],
-        ]);
+        let pf = PerronFrobeniusOperator::from_markov_chain(&[vec![0.5, 0.5], vec![0.3, 0.7]]);
         let inv = PerronFrobeniusOperator::find_invariant(&pf, 1000, 1e-12);
         // π(0)*0.5 + π(1)*0.3 = π(0) → π(1)*0.3 = π(0)*0.5 → π(0)/π(1) = 3/5
         let ratio = inv.weights[0] / inv.weights[1];
@@ -163,10 +159,7 @@ mod tests {
 
     #[test]
     fn test_spectral_gap() {
-        let pf = PerronFrobeniusOperator::from_markov_chain(&[
-            vec![0.5, 0.5],
-            vec![0.5, 0.5],
-        ]);
+        let pf = PerronFrobeniusOperator::from_markov_chain(&[vec![0.5, 0.5], vec![0.5, 0.5]]);
         let gap = PerronFrobeniusOperator::spectral_gap(&pf);
         // For iid chain, second eigenvalue is 0
         assert!(gap > 0.5, "gap = {gap}");
@@ -174,10 +167,7 @@ mod tests {
 
     #[test]
     fn test_unique_invariant() {
-        let pf = PerronFrobeniusOperator::from_markov_chain(&[
-            vec![0.5, 0.5],
-            vec![0.5, 0.5],
-        ]);
+        let pf = PerronFrobeniusOperator::from_markov_chain(&[vec![0.5, 0.5], vec![0.5, 0.5]]);
         assert!(PerronFrobeniusOperator::has_unique_invariant(&pf, 0.1));
     }
 

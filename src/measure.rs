@@ -17,14 +17,18 @@ impl Measure {
             return Measure { weights: vec![] };
         }
         let w = 1.0 / n as f64;
-        Measure { weights: vec![w; n] }
+        Measure {
+            weights: vec![w; n],
+        }
     }
 
     /// Create from raw weights (will be normalized).
     pub fn from_weights(weights: Vec<f64>) -> Self {
         let total: f64 = weights.iter().sum();
         if total <= 0.0 {
-            return Measure { weights: vec![0.0; weights.len()] };
+            return Measure {
+                weights: vec![0.0; weights.len()],
+            };
         }
         Measure {
             weights: weights.into_iter().map(|w| w / total).collect(),
@@ -42,7 +46,10 @@ impl Measure {
 
     /// Evaluate the measure on a subset (given as indices).
     pub fn measure_of(&self, subset: &[usize]) -> f64 {
-        subset.iter().map(|&i| self.weights.get(i).copied().unwrap_or(0.0)).sum()
+        subset
+            .iter()
+            .map(|&i| self.weights.get(i).copied().unwrap_or(0.0))
+            .sum()
     }
 
     /// Total measure (should be 1.0 for probability measures).
@@ -71,7 +78,9 @@ impl Transformation {
 
     /// Identity transformation on `n` points.
     pub fn identity(n: usize) -> Self {
-        Transformation { map: (0..n).collect() }
+        Transformation {
+            map: (0..n).collect(),
+        }
     }
 
     /// Apply the transformation to a point.
@@ -137,7 +146,10 @@ pub struct MeasureSpace {
 impl MeasureSpace {
     /// Create a new measure space.
     pub fn new(measure: Measure, transformation: Transformation) -> Self {
-        MeasureSpace { measure, transformation }
+        MeasureSpace {
+            measure,
+            transformation,
+        }
     }
 
     /// Check if T is measure-preserving: μ(T⁻¹(A)) = μ(A) for all subsets A.

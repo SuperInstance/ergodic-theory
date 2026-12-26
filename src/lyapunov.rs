@@ -1,8 +1,6 @@
 //! Lyapunov exponents: measure the exponential rate of separation of
 //! infinitesimally close trajectories.
 
-
-
 /// Lyapunov exponent computation for dynamical systems.
 pub struct LyapunovExponent;
 
@@ -72,7 +70,7 @@ impl LyapunovExponent {
         for step in 0..n_steps {
             x1 = f(x1);
             x2 = f(x2);
-            
+
             if (step + 1) % renorm_interval == 0 {
                 let separation = (x2 - x1).abs();
                 if separation > 0.0 {
@@ -125,16 +123,16 @@ impl LyapunovExponent {
             // QR decomposition via Gram-Schmidt
             let col0 = [jq[0][0], jq[1][0]];
             let norm0 = (col0[0] * col0[0] + col0[1] * col0[1]).sqrt();
-            
+
             if norm0 > 0.0 {
                 sum1 += norm0.ln();
                 let e0 = [col0[0] / norm0, col0[1] / norm0];
-                
+
                 // Project second column
                 let dot = jq[0][1] * e0[0] + jq[1][1] * e0[1];
                 let proj = [jq[0][1] - dot * e0[0], jq[1][1] - dot * e0[1]];
                 let norm1 = (proj[0] * proj[0] + proj[1] * proj[1]).sqrt();
-                
+
                 if norm1 > 0.0 {
                     sum2 += norm1.ln();
                     q = [[e0[0], proj[0] / norm1], [e0[1], proj[1] / norm1]];
@@ -195,13 +193,8 @@ mod tests {
 
     #[test]
     fn test_nearby_trajectories_logistic() {
-        let lambda = LyapunovExponent::compute_nearby_1d(
-            &|x| 4.0 * x * (1.0 - x),
-            0.1,
-            1e-10,
-            10000,
-            10,
-        );
+        let lambda =
+            LyapunovExponent::compute_nearby_1d(&|x| 4.0 * x * (1.0 - x), 0.1, 1e-10, 10000, 10);
         // Should be approximately ln(2)
         assert!((lambda - 2.0_f64.ln()).abs() < 0.2, "lambda = {lambda}");
     }
@@ -212,7 +205,10 @@ mod tests {
             &|x, y| {
                 let nx = (2.0 * x + y) % 1.0;
                 let ny = (x + y) % 1.0;
-                (if nx < 0.0 { nx + 1.0 } else { nx }, if ny < 0.0 { ny + 1.0 } else { ny })
+                (
+                    if nx < 0.0 { nx + 1.0 } else { nx },
+                    if ny < 0.0 { ny + 1.0 } else { ny },
+                )
             },
             &|_x, _y| [[2.0, 1.0], [1.0, 1.0]],
             0.3,
@@ -222,7 +218,10 @@ mod tests {
         let sqrt5 = 5.0_f64.sqrt();
         let expected = ((3.0 + sqrt5) / 2.0).ln();
         // Should be close to the analytical values
-        assert!((l1 - expected).abs() < 0.1, "l1 = {l1}, expected = {expected}");
+        assert!(
+            (l1 - expected).abs() < 0.1,
+            "l1 = {l1}, expected = {expected}"
+        );
         assert!((l2 + expected).abs() < 0.1, "l2 = {l2}");
     }
 

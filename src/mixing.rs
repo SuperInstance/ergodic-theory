@@ -11,12 +11,7 @@ pub struct MixingChecker;
 
 impl MixingChecker {
     /// Compute μ(T⁻ⁿ(A) ∩ B) for given sets A, B and iterate n.
-    pub fn correlation(
-        ms: &MeasureSpace,
-        set_a: &[usize],
-        set_b: &[usize],
-        n: usize,
-    ) -> f64 {
+    pub fn correlation(ms: &MeasureSpace, set_a: &[usize], set_b: &[usize], n: usize) -> f64 {
         // Compute T^{-n}(A)
         let mut preimage = set_a.to_vec();
         for _ in 0..n {
@@ -39,7 +34,7 @@ impl MixingChecker {
                 let mu_a = ms.measure.measure_of(&[i]);
                 let mu_b = ms.measure.measure_of(&[j]);
                 let target = mu_a * mu_b;
-                
+
                 // Check convergence: correlation at max_iter should be close to target
                 let corr = Self::correlation(ms, &[i], &[j], max_iter);
                 if (corr - target).abs() > tolerance {
@@ -61,7 +56,7 @@ impl MixingChecker {
         let mu_a = ms.measure.measure_of(set_a);
         let mu_b = ms.measure.measure_of(set_b);
         let target = mu_a * mu_b;
-        
+
         (1..=max_n)
             .map(|n| {
                 let corr = Self::correlation(ms, set_a, set_b, n);
@@ -78,7 +73,7 @@ impl MixingChecker {
                 let mu_a = ms.measure.measure_of(&[i]);
                 let mu_b = ms.measure.measure_of(&[j]);
                 let target = mu_a * mu_b;
-                
+
                 let mut sum_abs_dev = 0.0;
                 for k in 1..=max_n {
                     let corr = Self::correlation(ms, &[i], &[j], k);
@@ -116,7 +111,7 @@ mod tests {
         let m = Measure::uniform(5);
         let t = Transformation::new(vec![1, 2, 3, 4, 0]);
         let ms = MeasureSpace::new(m, t);
-        
+
         // Check that the system is at least ergodic
         let (ergodic, _, _) = MixingChecker::mixing_hierarchy(&ms, 100, 0.01);
         assert!(ergodic);
@@ -127,18 +122,18 @@ mod tests {
         let m = Measure::uniform(3);
         let t = Transformation::new(vec![1, 2, 0]);
         let ms = MeasureSpace::new(m, t);
-        
+
         // T^{-1}({0}) = {2}, μ({2} ∩ {0}) = 0
         let corr = MixingChecker::correlation(&ms, &[0], &[0], 1);
         assert!((corr - 0.0).abs() < 1e-10);
-        
+
         // T^{-2}({0}) = {1}, μ({1} ∩ {0}) = 0
         let corr2 = MixingChecker::correlation(&ms, &[0], &[0], 2);
         assert!((corr2 - 0.0).abs() < 1e-10);
-        
+
         // T^{-3}({0}) = {0}, μ({0} ∩ {0}) = 1/3
         let corr3 = MixingChecker::correlation(&ms, &[0], &[0], 3);
-        assert!((corr3 - 1.0/3.0).abs() < 1e-10);
+        assert!((corr3 - 1.0 / 3.0).abs() < 1e-10);
     }
 
     #[test]
@@ -146,7 +141,7 @@ mod tests {
         let m = Measure::uniform(4);
         let t = Transformation::new(vec![1, 2, 3, 0]);
         let ms = MeasureSpace::new(m, t);
-        
+
         let rate = MixingChecker::mixing_rate(&ms, &[0], &[1], 8);
         assert_eq!(rate.len(), 8);
         // For a 4-cycle, correlation at n=4 should be nonzero
@@ -158,7 +153,7 @@ mod tests {
         let m = Measure::uniform(4);
         let t = Transformation::new(vec![1, 0, 3, 2]);
         let ms = MeasureSpace::new(m, t);
-        
+
         // Not ergodic, hence not mixing
         let (ergodic, _, _) = MixingChecker::mixing_hierarchy(&ms, 100, 0.01);
         assert!(!ergodic);

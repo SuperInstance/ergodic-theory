@@ -1,12 +1,12 @@
 //! Agent long-term behavior prediction using ergodic theory.
 //! Answers: does an agent explore the whole state space or get stuck?
 
+use crate::birkhoff::BirkhoffAverage;
 use crate::ergodicity::ErgodicChecker;
 use crate::lyapunov::LyapunovExponent;
 use crate::markov::MarkovChain;
 #[allow(unused_imports)]
 use crate::measure::{Measure, MeasureSpace, Transformation};
-use crate::birkhoff::BirkhoffAverage;
 use serde::{Deserialize, Serialize};
 
 /// Summary of an agent's long-term behavior.
@@ -41,7 +41,7 @@ impl AgentPredictor {
     /// Analyze a deterministic agent behavior model.
     pub fn analyze_deterministic(ms: &MeasureSpace) -> BehaviorReport {
         let n = ms.measure.size();
-        
+
         // Find orbits
         let mut visited = vec![false; n];
         let mut orbits = Vec::new();
@@ -60,7 +60,7 @@ impl AgentPredictor {
         }
 
         let is_ergodic = ErgodicChecker::is_ergodic(ms);
-        
+
         // Find stuck regions (orbits with measure > 0 that don't cover the whole space)
         let mut stuck_regions = Vec::new();
         if !is_ergodic {
@@ -72,7 +72,12 @@ impl AgentPredictor {
             }
         }
 
-        let explored: usize = orbits.iter().flatten().copied().collect::<std::collections::HashSet<usize>>().len();
+        let explored: usize = orbits
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<std::collections::HashSet<usize>>()
+            .len();
         let exploration_fraction = explored as f64 / n as f64;
 
         // Estimate cover time (crude upper bound for ergodic systems)
@@ -101,14 +106,17 @@ impl AgentPredictor {
         let n = mc.n_states;
         let is_ergodic = mc.is_ergodic();
         let stationary = mc.stationary().clone();
-        
+
         // Check if stationary distribution is concentrated (agent gets stuck)
         let max_weight = stationary.weights.iter().cloned().fold(0.0f64, f64::max);
         let gets_stuck = max_weight > 0.9; // More than 90% of time in one state
-        
+
         let mut stuck_regions = Vec::new();
         if gets_stuck {
-            let stuck_state = stationary.weights.iter().enumerate()
+            let stuck_state = stationary
+                .weights
+                .iter()
+                .enumerate()
                 .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
                 .map(|(i, _)| vec![i]);
             if let Some(region) = stuck_state {
@@ -170,8 +178,12 @@ impl AgentPredictor {
         let min_val = trajectory.iter().cloned().fold(f64::INFINITY, f64::min);
         let max_val = trajectory.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         let range = max_val - min_val;
-        let bin_width = if range > 0.0 { range / state_space_size as f64 } else { 1.0 };
-        
+        let bin_width = if range > 0.0 {
+            range / state_space_size as f64
+        } else {
+            1.0
+        };
+
         let mut bins = vec![0usize; state_space_size];
         for &val in &trajectory {
             let bin = ((val - min_val) / bin_width).floor() as usize;
@@ -183,10 +195,7 @@ impl AgentPredictor {
         let exploration_fraction = occupied as f64 / state_space_size as f64;
 
         // Empirical distribution
-        let weights: Vec<f64> = bins
-            .iter()
-            .map(|&c| c as f64 / n_steps as f64)
-            .collect();
+        let weights: Vec<f64> = bins.iter().map(|&c| c as f64 / n_steps as f64).collect();
 
         // Shannon entropy of the binned distribution
         let entropy: f64 = weights
@@ -209,7 +218,11 @@ impl AgentPredictor {
 
         BehaviorReport {
             explores_fully: exploration_fraction > 0.8,
-            num_orbits: if exploration_fraction > 0.8 { 1 } else { occupied },
+            num_orbits: if exploration_fraction > 0.8 {
+                1
+            } else {
+                occupied
+            },
             exploration_fraction,
             is_ergodic: exploration_fraction > 0.5 && lyap > 0.0,
             lyapunov_exponent: Some(lyap),
@@ -264,10 +277,7 @@ mod tests {
     #[test]
     fn test_markov_stuck_agent() {
         // Agent that stays in state 0 most of the time
-        let mut mc = MarkovChain::new(vec![
-            vec![0.95, 0.05],
-            vec![0.05, 0.95],
-        ]);
+        let mut mc = MarkovChain::new(vec![vec![0.95, 0.05], vec![0.05, 0.95]]);
         let report = AgentPredictor::analyze_markov(&mut mc);
         assert!(report.is_ergodic);
     }

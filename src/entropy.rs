@@ -51,7 +51,8 @@ impl Partition {
         for a in &self.cells {
             let a_set: std::collections::HashSet<usize> = a.iter().copied().collect();
             for b in &other.cells {
-                let intersection: Vec<usize> = b.iter().copied().filter(|x| a_set.contains(x)).collect();
+                let intersection: Vec<usize> =
+                    b.iter().copied().filter(|x| a_set.contains(x)).collect();
                 if !intersection.is_empty() {
                     cells.push(intersection);
                 }
@@ -90,15 +91,11 @@ impl KolmogorovSinaiEntropy {
     /// Compute the entropy of a partition α under T.
     /// h(T, α) = lim_{n→∞} (1/n) H(∨_{k=0}^{n-1} T⁻ᵏ(α))
     /// Approximated by computing for large n.
-    pub fn partition_entropy(
-        ms: &MeasureSpace,
-        partition: &Partition,
-        n_steps: usize,
-    ) -> f64 {
+    pub fn partition_entropy(ms: &MeasureSpace, partition: &Partition, n_steps: usize) -> f64 {
         if n_steps == 0 {
             return 0.0;
         }
-        
+
         // Compute ∨_{k=0}^{n-1} T⁻ᵏ(α)
         let mut refined = partition.clone();
         for k in 1..n_steps {
@@ -108,7 +105,7 @@ impl KolmogorovSinaiEntropy {
             }
             refined = refined.join(&t_inv_k);
         }
-        
+
         let h = refined.entropy(&ms.measure);
         h / n_steps as f64
     }
@@ -116,28 +113,21 @@ impl KolmogorovSinaiEntropy {
     /// Compute KS entropy: h(T) = sup_α h(T, α).
     /// For ergodic systems, we can use a generating partition if known.
     /// Here we approximate by trying the point partition.
-    pub fn entropy(
-        ms: &MeasureSpace,
-        n_steps: usize,
-    ) -> f64 {
+    pub fn entropy(ms: &MeasureSpace, n_steps: usize) -> f64 {
         let n = ms.measure.size();
-        
+
         // For finite systems with uniform measure and a single cycle of length n,
         // the KS entropy is ln(n)/n per step (or for the full entropy, it's ln(n))
         // Actually for a cyclic permutation, the KS entropy is 0.
         // For Bernoulli shifts, it's the Shannon entropy of the base measure.
-        
+
         // Use the point partition as a generating partition
         let point_part = Partition::point_partition(n);
         Self::partition_entropy(ms, &point_part, n_steps)
     }
 
     /// Compute the conditional entropy H(α | β).
-    pub fn conditional_entropy(
-        measure: &Measure,
-        alpha: &Partition,
-        beta: &Partition,
-    ) -> f64 {
+    pub fn conditional_entropy(measure: &Measure, alpha: &Partition, beta: &Partition) -> f64 {
         let mut h = 0.0;
         for b_cell in &beta.cells {
             let mu_b = measure.measure_of(b_cell);
@@ -146,7 +136,11 @@ impl KolmogorovSinaiEntropy {
             }
             let b_set: std::collections::HashSet<usize> = b_cell.iter().copied().collect();
             for a_cell in &alpha.cells {
-                let intersection: Vec<usize> = a_cell.iter().copied().filter(|x| b_set.contains(x)).collect();
+                let intersection: Vec<usize> = a_cell
+                    .iter()
+                    .copied()
+                    .filter(|x| b_set.contains(x))
+                    .collect();
                 let mu_intersection = measure.measure_of(&intersection);
                 if mu_intersection > 0.0 {
                     h -= mu_intersection * (mu_intersection / mu_b).ln();
