@@ -1,10 +1,11 @@
 [package]
 name = "ergodic-theory"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
+exclude = ["AGENT.md", "memory/"]
 repository = "https://github.com/SuperInstance/ergodic-theory"
-description = "Ergodic theory in Rust — measure-preserving transformations, Birkhoff's theorem, entropy of dynamical systems, mixing"
+description = "Ergodic theory in Rust — measure-preserving transformations, Birkhoff's theorem, entropy and mixing for finite systems"
 
 [dependencies]
 nalgebra = "0.33"

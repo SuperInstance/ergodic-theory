@@ -4,12 +4,14 @@
 #[allow(unused_imports)]
 use crate::measure::{Measure, MeasureSpace, Transformation};
 
-/// Checks ergodicity of measure-preserving systems.
+/// Checks ergodicity of finite measure-preserving systems.
 pub struct ErgodicChecker;
 
+/// Largest number of components [`ErgodicChecker::find_invariant_subsets`] lists.
+pub const MAX_COMPONENTS: usize = 16;
+
 impl ErgodicChecker {
-    /// Check if a subset A is T-invariant: T(A) ⊆ A and T(X\A) ⊆ X\A.
-    /// Equivalently, T⁻¹(A) = A.
+    /// Whether T⁻¹(A) = A.
     pub fn is_invariant(ms: &MeasureSpace, subset: &[usize]) -> bool {
         let preimage = ms.transformation.preimage(subset);
         let preimage_set: std::collections::HashSet<usize> = preimage.into_iter().collect();
@@ -17,94 +19,58 @@ impl ErgodicChecker {
         preimage_set == subset_set
     }
 
-    /// Find all invariant subsets of a measure space.
-    /// Returns pairs of (subset, measure_of_subset).
-    pub fn find_invariant_subsets(ms: &MeasureSpace) -> Vec<(Vec<usize>, f64)> {
-        let n = ms.measure.size();
-        let mut result = Vec::new();
-        // Check all subsets (feasible for small n)
-        for mask in 1u32..(1u32 << n) {
+    /// All non-empty invariant sets with their measures: the unions of the
+    /// map's connected components. `None` if the system is unusable or has more
+    /// than [`MAX_COMPONENTS`] components.
+    pub fn find_invariant_subsets(ms: &MeasureSpace) -> Option<Vec<(Vec<usize>, f64)>> {
+        ms.check().ok()?;
+        let n = ms.transformation.size();
+        let cycles = ms.transformation.cycles();
+        if cycles.len() > MAX_COMPONENTS {
+            return None;
+        }
+        // Each component contains exactly one cycle.
+        let mut comp = vec![None; n];
+        for (i, cycle) in cycles.iter().enumerate() {
+            for &x in cycle {
+                comp[x] = Some(i);
+            }
+        }
+        for x in 0..n {
+            let mut trail = Vec::new();
+            let mut current = x;
+            while comp[current].is_none() {
+                trail.push(current);
+                current = ms.transformation.map[current];
+            }
+            for y in trail {
+                comp[y] = comp[current];
+            }
+        }
+        let sets = (1u32..(1u32 << cycles.len())).map(|mask| {
             let subset: Vec<usize> = (0..n)
-                .filter(|&i| (mask >> i) & 1 == 1)
+                .filter(|&x| comp[x].is_some_and(|c| (mask >> c) & 1 == 1))
                 .collect();
-            if Self::is_invariant(ms, &subset) {
-                let mu = ms.measure.measure_of(&subset);
-                result.push((subset, mu));
-            }
-        }
-        result
-    }
-
-    /// Check ergodicity: the only invariant sets have measure 0 or 1.
-    pub fn is_ergodic(ms: &MeasureSpace) -> bool {
-        let n = ms.measure.size();
-        let mut visited = vec![false; n];
-        
-        // Find all cycles/orbits of the transformation
-        let mut orbits: Vec<Vec<usize>> = Vec::new();
-        for start in 0..n {
-            if visited[start] {
-                continue;
-            }
-            let mut orbit = Vec::new();
-            let mut current = start;
-            while !visited[current] {
-                visited[current] = true;
-                orbit.push(current);
-                current = ms.transformation.apply(current);
-            }
-            orbits.push(orbit);
-        }
-
-        // For a finite system with a probability measure, ergodicity means
-        // all orbits have the same measure, OR equivalently, every orbit
-        // has full measure. Actually, for ergodicity we need that every
-        // invariant set has measure 0 or 1.
-        // An invariant set is a union of orbits.
-        // So we need: for every orbit, the measure of that orbit is either 0 or 1,
-        // OR for any combination of orbits, the total measure is 0 or 1.
-        // Simplest check: find all invariant subsets and check their measures.
-        
-        for mask in 1u32..(1u32 << orbits.len()) {
-            let mut subset = Vec::new();
-            for (i, orbit) in orbits.iter().enumerate() {
-                if (mask >> i) & 1 == 1 {
-                    subset.extend(orbit.iter().copied());
-                }
-            }
             let mu = ms.measure.measure_of(&subset);
-            if mu > 1e-10 && (1.0 - mu) > 1e-10 {
-                return false;
-            }
-        }
-        true
+            (subset, mu)
+        });
+        Some(sets.collect())
     }
 
-    /// Check ergodicity via orbit analysis (more efficient for large spaces).
-    /// A system is ergodic iff there is a single orbit that has full measure.
+    /// Whether every invariant set has measure 0 or 1: the measure sits on a
+    /// single cycle. Errors if the map does not preserve the measure.
+    pub fn check_ergodic(ms: &MeasureSpace) -> Result<bool, String> {
+        Ok(ms.charged_cycles()?.len() == 1)
+    }
+
+    /// [`Self::check_ergodic`], with `false` for a system that cannot be checked.
+    pub fn is_ergodic(ms: &MeasureSpace) -> bool {
+        Self::check_ergodic(ms) == Ok(true)
+    }
+
+    /// Same as [`Self::is_ergodic`].
     pub fn is_ergodic_via_orbits(ms: &MeasureSpace) -> bool {
-        let n = ms.measure.size();
-        let mut visited = vec![false; n];
-        let mut orbit_measures: Vec<f64> = Vec::new();
-
-        for start in 0..n {
-            if visited[start] {
-                continue;
-            }
-            let mut orbit_measure = 0.0;
-            let mut current = start;
-            while !visited[current] {
-                visited[current] = true;
-                orbit_measure += ms.measure.weights[current];
-                current = ms.transformation.apply(current);
-            }
-            orbit_measures.push(orbit_measure);
-        }
-
-        // Ergodic iff exactly one orbit has measure 1.0 and the rest have measure 0
-        let full_orbits = orbit_measures.iter().filter(|&&m| (m - 1.0).abs() < 1e-10).count();
-        let zero_orbits = orbit_measures.iter().filter(|&&m| m.abs() < 1e-10).count();
-        full_orbits == 1 && full_orbits + zero_orbits == orbit_measures.len()
+        Self::is_ergodic(ms)
     }
 }
 
